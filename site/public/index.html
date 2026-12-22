@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Louder: safely boost your Mac's volume past 100%</title>
+<meta name="description" content="Louder is a free, open-source menu bar app that boosts your Mac's volume past 100% and protects your ears while it does.">
+<link rel="canonical" href="https://louder.now/">
+<meta name="theme-color" content="#14213D">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://louder.now/">
+<meta property="og:site_name" content="Louder">
+<meta property="og:title" content="Louder: safely louder">
+<meta property="og:description" content="A free, open-source menu bar app that boosts your Mac's volume past 100% and protects your ears while it does.">
+<meta property="og:image" content="https://louder.now/img/preview.jpg">
+<meta property="og:image:secure_url" content="https://louder.now/img/preview.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta property="og:image:alt" content="Louder's menu bar panel boosting a Mac's speakers by 12 dB while its limiter catches a door slam at the ceiling line.">
+<meta property="og:video" content="https://louder.now/video/preview.mp4">
+<meta property="og:video:secure_url" content="https://louder.now/video/preview.mp4">
+<meta property="og:video:type" content="video/mp4">
+<meta property="og:video:width" content="1280">
+<meta property="og:video:height" content="720">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Louder: safely louder">
+<meta name="twitter:description" content="A free, open-source menu bar app that boosts your Mac's volume past 100% and protects your ears while it does.">
+<meta name="twitter:image" content="https://louder.now/img/preview.jpg">
+<meta name="twitter:image:alt" content="Louder's menu bar panel boosting a Mac's speakers by 12 dB while its limiter catches a door slam at the ceiling line.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="menubar">
+  <nav class="mb-left" aria-label="Main">
+    <a class="mb-app" href="/"><svg class="mb-mark" viewBox="0 0 1024 1024" width="15" height="15" aria-hidden="true"><path d="m421.4 291.1-126.5 100.4c-6.4 4.864-14.34 7.424-22.27 7.424h-35.84c-33.28 0-58.37 25.34-58.37 57.86v108.8c0 34.82 27.39 59.9 58.88 59.9h36.35c7.936 0 15.87 2.56 22.27 7.68l124.9 98.3c28.93 23.3 69.89 3.072 69.89-33.54v-372.7c0-36.61-40.96-54.78-69.38-34.05z" fill="currentColor"/><path d="m551.7 422.4c27.9 19.46 46.08 51.2 46.08 88.06 0 36.86-18.94 70.4-46.08 87.3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="67.29"/><path d="m608.5 343.8c56.32 32.51 95.23 93.7 95.23 167.2 0 73.73-40.45 137-96 167.2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="67.29"/><path d="m592.6 212.7c114.4 24.06 221.2 139.3 221.2 297 0 167.4-123.4 279.8-222.5 295.9" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="68.71"/></svg>Louder</a>
+    <a href="https://github.com/luizParreira/louder/releases/latest">Download</a>
+    <a href="https://github.com/luizParreira/louder">Source</a>
+  </nav>
+  <div class="mb-right">
+    <button type="button" class="mb-icon" aria-label="Louder panel" aria-expanded="true" aria-controls="panel" data-panel-toggle>
+      <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true"><path d="M2 7.2a1 1 0 0 1 1-1h1.9l3.6-2.9a.7.7 0 0 1 1.1.55v10.3a.7.7 0 0 1-1.1.55L4.9 11.8H3a1 1 0 0 1-1-1z" fill="currentColor"/><path d="M11.6 6.6a3.4 3.4 0 0 1 0 4.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13.7 4.5a6.4 6.4 0 0 1 0 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+    <span class="clock" data-clock aria-hidden="true"></span>
+  </div>
+</header>
+
+<main class="desk" data-stage>
+  <p class="scene" aria-hidden="true"><span class="scene-dot"></span><span data-scene>Now playing: a podcast recorded too quietly</span></p>
+
+  <div class="scope">
+    <canvas data-scope role="img" aria-label="A waveform of the audio before and after Louder. Quiet sound is boosted, loud sound is left alone, and peaks stop at the ceiling line."></canvas>
+  </div>
+
+  <section class="intro">
+    <div class="lockup">
+      <img src="/img/app-icon-256.png" width="56" height="56" alt="">
+      <span>Louder</span>
+    </div>
+    <h1>Safely louder<span class="dot">.</span></h1>
+    <p class="lede">Louder boosts your Mac's volume past 100% and protects your ears while it does.</p>
+    <div class="cmd">
+      <code data-copy-text>curl -fsSL https://louder.now/install | bash</code>
+      <button type="button" class="copy" data-copy aria-label="Copy install command">
+        <svg class="i-copy" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="5" y="5" width="8.5" height="8.5" rx="2"/><path d="M10.5 3.2A1.8 1.8 0 0 0 9 2.5H4.3A1.8 1.8 0 0 0 2.5 4.3V9a1.8 1.8 0 0 0 .7 1.5"/></svg>
+        <svg class="i-done" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>
+      </button>
+    </div>
+    <p class="fine">Paste into Terminal. Free and open source, macOS 15 or later. <a href="https://github.com/luizParreira/louder/blob/main/scripts/install.sh">Read the script</a></p>
+  </section>
+
+  <aside class="legend" aria-label="Legend">
+    <span><i class="sw sw-out"></i>With Louder</span>
+    <span><i class="sw sw-in"></i>Original</span>
+    <span><i class="sw sw-caught"></i>Caught by the limiter</span>
+    <span><i class="sw sw-ceil"></i>−1 dBFS ceiling</span>
+  </aside>
+
+  <div class="panel" id="panel" data-panel>
+    <div class="p-head">
+      <img src="/img/app-icon-128.png" width="32" height="32" alt="">
+      <div class="p-title">
+        <strong>Louder</strong>
+        <span data-summary>On</span>
+      </div>
+      <button type="button" class="switch" role="switch" aria-checked="true" aria-label="Louder" data-power><span></span></button>
+    </div>
+    <hr>
+    <div class="p-device">
+      <svg class="p-glyph" data-glyph viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"></svg>
+      <span data-device-name>AirPods</span>
+      <span class="badge" data-badge>Headphones</span>
+    </div>
+    <div class="p-boost">
+      <label for="boost">Boost</label>
+      <output for="boost" data-boost-out>+6 dB</output>
+    </div>
+    <input id="boost" type="range" min="0" max="6" step="1" value="6" data-boost>
+    <div class="p-status">
+      <p data-activity></p>
+      <p data-limiter></p>
+    </div>
+    <hr>
+    <div class="p-row">
+      <label for="output">Output</label>
+      <select id="output" data-output>
+        <option value="headphones">AirPods</option>
+        <option value="speakers">MacBook Pro Speakers</option>
+      </select>
+    </div>
+    <hr>
+    <p class="p-note">Louder eases in slowly, caps the boost (+6&nbsp;dB on headphones, +12&nbsp;dB on speakers) and limits peaks. If it ever feels too loud, it is. Turn it down.</p>
+  </div>
+</main>
+</body>
+</html>

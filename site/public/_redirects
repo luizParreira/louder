@@ -1,0 +1,5 @@
+/install https://raw.githubusercontent.com/luizParreira/louder/main/scripts/install.sh 302
+/uninstall https://raw.githubusercontent.com/luizParreira/louder/main/scripts/uninstall.sh 302
+/download https://github.com/luizParreira/louder/releases/latest 302
+/github https://github.com/luizParreira/louder 302
+/img/og.jpg /img/preview.jpg 301
