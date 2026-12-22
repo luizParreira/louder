@@ -6,7 +6,7 @@
 <title>Louder: safely boost your Mac's volume past 100%</title>
 <meta name="description" content="Louder is a free, open-source menu bar app that boosts your Mac's volume past 100% and protects your ears while it does.">
 <link rel="canonical" href="https://louder.now/">
-<meta name="theme-color" content="#14213D">
+<meta name="theme-color" content="#36517D">
 <meta name="color-scheme" content="dark">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://louder.now/">
@@ -18,7 +18,7 @@
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
-<meta property="og:image:alt" content="Louder's menu bar panel boosting a Mac's speakers by 12 dB while its limiter catches a door slam at the ceiling line.">
+<meta property="og:image:alt" content="Louder: Safely louder. Blue and coral ribbons show a film's audio before and after a 12 dB boost, next to Louder's menu bar panel.">
 <meta property="og:video" content="https://louder.now/video/preview.mp4">
 <meta property="og:video:secure_url" content="https://louder.now/video/preview.mp4">
 <meta property="og:video:type" content="video/mp4">
@@ -28,18 +28,18 @@
 <meta name="twitter:title" content="Louder: safely louder">
 <meta name="twitter:description" content="A free, open-source menu bar app that boosts your Mac's volume past 100% and protects your ears while it does.">
 <meta name="twitter:image" content="https://louder.now/img/preview.jpg">
-<meta name="twitter:image:alt" content="Louder's menu bar panel boosting a Mac's speakers by 12 dB while its limiter catches a door slam at the ceiling line.">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="twitter:image:alt" content="Louder: Safely louder. Blue and coral ribbons show a film's audio before and after a 12 dB boost, next to Louder's menu bar panel.">
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="/favicon-64.png" type="image/png" sizes="64x64">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preload" href="/fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/styles.css">
 <script src="/app.js" defer></script>
 </head>
 <body>
 <header class="menubar">
   <nav class="mb-left" aria-label="Main">
-    <a class="mb-app" href="/"><svg class="mb-mark" viewBox="0 0 1024 1024" width="15" height="15" aria-hidden="true"><path d="m421.4 291.1-126.5 100.4c-6.4 4.864-14.34 7.424-22.27 7.424h-35.84c-33.28 0-58.37 25.34-58.37 57.86v108.8c0 34.82 27.39 59.9 58.88 59.9h36.35c7.936 0 15.87 2.56 22.27 7.68l124.9 98.3c28.93 23.3 69.89 3.072 69.89-33.54v-372.7c0-36.61-40.96-54.78-69.38-34.05z" fill="currentColor"/><path d="m551.7 422.4c27.9 19.46 46.08 51.2 46.08 88.06 0 36.86-18.94 70.4-46.08 87.3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="67.29"/><path d="m608.5 343.8c56.32 32.51 95.23 93.7 95.23 167.2 0 73.73-40.45 137-96 167.2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="67.29"/><path d="m592.6 212.7c114.4 24.06 221.2 139.3 221.2 297 0 167.4-123.4 279.8-222.5 295.9" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="68.71"/></svg>Louder</a>
+    <a class="mb-app" href="/"><img src="/favicon-64.png" width="16" height="16" alt="">Louder</a>
     <a href="https://github.com/luizParreira/louder/releases/latest">Download</a>
     <a href="https://github.com/luizParreira/louder">Source</a>
   </nav>
@@ -55,15 +55,15 @@
   <p class="scene" aria-hidden="true"><span class="scene-dot"></span><span data-scene>Now playing: a podcast recorded too quietly</span></p>
 
   <div class="scope">
-    <canvas data-scope role="img" aria-label="A waveform of the audio before and after Louder. Quiet sound is boosted, loud sound is left alone, and peaks stop at the ceiling line."></canvas>
+    <canvas data-scope role="img" aria-label="Ribbons showing audio before and after Louder. Quiet sound is boosted, loud sound is left alone, and the limiter catches sudden peaks."></canvas>
   </div>
 
   <section class="intro">
     <div class="lockup">
-      <img src="/img/app-icon-256.png" width="56" height="56" alt="">
-      <span>Louder</span>
+      <img src="/img/app-icon-256.png" width="96" height="96" alt="">
+      <h1>Louder</h1>
     </div>
-    <h1>Safely louder<span class="dot">.</span></h1>
+    <p class="tagline">Safely louder.</p>
     <p class="lede">Louder boosts your Mac's volume past 100% and protects your ears while it does.</p>
     <div class="cmd">
       <code data-copy-text>curl -fsSL https://louder.now/install | bash</code>
@@ -76,10 +76,9 @@
   </section>
 
   <aside class="legend" aria-label="Legend">
-    <span><i class="sw sw-out"></i>With Louder</span>
     <span><i class="sw sw-in"></i>Original</span>
+    <span><i class="sw sw-out"></i>With Louder</span>
     <span><i class="sw sw-caught"></i>Caught by the limiter</span>
-    <span><i class="sw sw-ceil"></i>−1 dBFS ceiling</span>
   </aside>
 
   <div class="panel" id="panel" data-panel>
