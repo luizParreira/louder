@@ -1,0 +1,12 @@
+{
+  "name": "louder-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev ./public",
+    "deploy": "cf deploy ./public"
+  },
+  "devDependencies": {
+    "cf": "^1.3.0"
+  }
+}

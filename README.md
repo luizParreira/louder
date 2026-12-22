@@ -11,7 +11,7 @@
 <p align="center"><strong>Safely louder.</strong><br>
 A free, open-source menu bar app that boosts your Mac's volume past 100% and protects your ears while it does.</p>
 
-<p align="center">macOS 15+ &middot; MIT licensed &middot; no drivers, no kernel extensions, nothing leaves your Mac</p>
+<p align="center"><a href="https://louder.now">louder.now</a> &middot; macOS 15+ &middot; MIT licensed &middot; no drivers, no kernel extensions, nothing leaves your Mac</p>
 
 > [!WARNING]
 > Loud sound can permanently damage your hearing. Turn your system volume down before you turn Louder on, and read [Hearing safety](#hearing-safety) before you use it with headphones.
