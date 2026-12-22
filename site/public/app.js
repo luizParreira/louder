@@ -91,8 +91,27 @@
       limiter: document.querySelector("[data-limiter]"),
     };
 
+    const RIBBONS = [
+      { src: "out", lane: -0.62, wave: 0.3, cycles: 1.7, phase: 1.1, drift: 0.3, thick: 0.34, base: 4, fill: "rgba(255,154,136,0.34)" },
+      { src: "in", lane: -0.3, wave: 0.34, cycles: 2.2, phase: 0.2, drift: 0.42, thick: 0.4, base: 5, fill: "rgba(147,198,237,0.3)" },
+      { src: "in", lane: 0.32, wave: 0.3, cycles: 1.5, phase: 2.3, drift: -0.34, thick: 0.44, base: 5, fill: "rgba(147,198,237,0.4)" },
+      { src: "in", lane: 0, wave: 0.42, cycles: 1.3, phase: 4.1, drift: 0.26, thick: 0.5, base: 6, fill: "rgba(147,198,237,0.55)" },
+      { src: "out", lane: 0.6, wave: 0.32, cycles: 1.4, phase: 3.2, drift: -0.28, thick: 0.42, base: 5, fill: "rgba(255,154,136,0.88)", glint: true },
+    ];
+    const SWAY = { amount: 0.5, cycles: 1.05, drift: 0.22 };
+    const FLOOR = 0.05;
+    const SCALE = 1.5;
+    const kernel = (sigma) => {
+      const r = Math.ceil(sigma * 2);
+      const weights = Array.from({ length: r * 2 + 1 }, (_, k) => Math.exp(-((k - r) ** 2) / (2 * sigma ** 2)));
+      const total = weights.reduce((a, b) => a + b, 0);
+      return weights.map((weight) => weight / total);
+    };
+    const FLOW = kernel(4);
+    const SHARP = kernel(1.5);
+
     const settings = { on: true, boost: 6, device: "headphones" };
-    const sim = { t: 0, applied: 0, loudPow: 1e-9, silentFor: 0, lastCatch: -10, target: 0 };
+    const sim = { t: 0, count: 0, applied: 0, loudPow: 1e-9, silentFor: 0, lastCatch: -10, target: 0 };
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
     let bars = [];
     let capacity = 210;
@@ -172,6 +191,7 @@
       bars.push({ input, out, silent });
       if (bars.length > capacity) bars.splice(0, bars.length - capacity);
       sim.t += STEP;
+      sim.count += 1;
     }
 
     function height(db) {
@@ -203,6 +223,21 @@
       if (bars.length > capacity) bars.splice(0, bars.length - capacity);
     }
 
+    function smoothed(values, weights = FLOW) {
+      const n = values.length;
+      const out = new Float32Array(n);
+      const r = (weights.length - 1) / 2;
+      for (let i = 0; i < n; i++) {
+        let sum = 0;
+        for (let k = 0; k < weights.length; k++) {
+          const j = Math.min(n - 1, Math.max(0, i + k - r));
+          sum += values[j] * weights[k];
+        }
+        out[i] = sum;
+      }
+      return out;
+    }
+
     function draw() {
       const ratio = dpr();
       const w = canvas.width;
@@ -211,52 +246,76 @@
       const mid = h / 2;
       const half = mid - 6 * ratio;
       const pitch = end / (capacity - 2);
-      const barW = Math.max(1 * ratio, pitch * 0.55);
       const offset = carry * pitch;
-      const ceilingY = height(CEILING_DB) * half;
       const edge = Math.min(160 * ratio, end * 0.18);
 
       ctx.clearRect(0, 0, w, h);
 
       const n = bars.length;
+      if (n < 2) return;
       const x0 = end - (n - 1) * pitch - offset - pitch / 2;
+      const first = sim.count - n;
+      const series = {
+        in: smoothed(bars.map((bar) => (bar.silent ? 0 : height(bar.input)))),
+        out: smoothed(bars.map((bar) => (bar.silent ? 0 : height(Math.min(bar.out, CEILING_DB))))),
+        caught: smoothed(
+          bars.map((bar) => (bar.silent ? 0 : Math.min(1, Math.max(0, bar.out - CEILING_DB - 0.5) / 3))),
+          SHARP
+        ),
+      };
+      const at = (values, u) => {
+        const i = Math.floor(u);
+        const f = u - i;
+        return values[i] * (1 - f) + values[Math.min(n - 1, i + 1)] * f;
+      };
+      const dx = 3 * ratio;
+      const start = Math.max(0, x0);
+      const swayLength = Math.max(24, capacity / SWAY.cycles);
 
-      for (let i = 0; i < n; i++) {
-        const bar = bars[i];
-        if (bar.silent) continue;
-        const x = x0 + i * pitch - barW / 2;
-        if (x + barW < 0) continue;
-        const shown = Math.min(bar.out, CEILING_DB);
-        const hOut = Math.max(1 * ratio, height(shown) * half);
-        ctx.fillStyle = "#5b8cff";
-        roundBar(x, mid - hOut, barW, hOut * 2);
-        if (bar.out > CEILING_DB + 0.05) {
-          const hOver = height(bar.out) * half;
-          ctx.fillStyle = "rgba(255,122,89,0.92)";
-          roundBar(x, mid - hOver, barW, hOver - ceilingY + 1 * ratio);
-          roundBar(x, mid + ceilingY - 1 * ratio, barW, hOver - ceilingY + 1 * ratio);
+      for (const ribbon of RIBBONS) {
+        const amp = series[ribbon.src];
+        const length = Math.max(24, capacity / ribbon.cycles);
+        const reach = SWAY.amount + Math.abs(ribbon.lane) + ribbon.wave;
+        const top = [];
+        const bottom = [];
+        const glints = [];
+        for (let x = start; x <= end + dx; x += dx) {
+          const u = Math.min(n - 1, Math.max(0, (x - x0) / pitch));
+          const span = Math.min(half, Math.max(FLOOR, at(amp, u)) * half * SCALE);
+          const thickness = ribbon.base * ratio + span * ribbon.thick;
+          const angle = ((first + u) / length) * Math.PI * 2 + ribbon.phase + ribbon.drift * sim.t;
+          const sway = ((first + u) / swayLength) * Math.PI * 2 + SWAY.drift * sim.t;
+          const position = (SWAY.amount * Math.sin(sway) + ribbon.lane + ribbon.wave * Math.sin(angle)) / reach;
+          const center = mid - position * Math.max(0, span - thickness / 2);
+          top.push(x, center - thickness / 2);
+          bottom.push(x, center + thickness / 2);
+          if (ribbon.glint) glints.push(at(series.caught, u), position >= 0 ? center - thickness / 2 : center + thickness / 2);
         }
-      }
-
-      ctx.strokeStyle = "rgba(255,255,255,0.75)";
-      ctx.lineWidth = 1.25 * ratio;
-      ctx.lineJoin = "round";
-      for (const sign of [-1, 1]) {
         ctx.beginPath();
-        let pen = false;
-        for (let i = 0; i < n; i++) {
-          const bar = bars[i];
-          const x = x0 + i * pitch;
-          if (bar.silent) {
-            pen = false;
-            continue;
+        ctx.moveTo(top[0], top[1]);
+        for (let k = 2; k < top.length; k += 2) ctx.lineTo(top[k], top[k + 1]);
+        for (let k = bottom.length - 2; k >= 0; k -= 2) ctx.lineTo(bottom[k], bottom[k + 1]);
+        ctx.closePath();
+        ctx.fillStyle = ribbon.fill;
+        ctx.fill();
+
+        if (glints.length) {
+          ctx.save();
+          ctx.lineCap = "round";
+          ctx.lineWidth = 3 * ratio;
+          ctx.shadowColor = "rgba(255,255,255,0.95)";
+          ctx.shadowBlur = 14 * ratio;
+          for (let k = 2; k < glints.length; k += 2) {
+            const strength = glints[k];
+            if (strength < 0.04) continue;
+            ctx.strokeStyle = `rgba(255,255,255,${Math.min(1, strength * 2.4)})`;
+            ctx.beginPath();
+            ctx.moveTo(top[k - 2], glints[k - 1]);
+            ctx.lineTo(top[k], glints[k + 1]);
+            ctx.stroke();
           }
-          const y = mid + sign * height(bar.input) * half;
-          if (pen) ctx.lineTo(x, y);
-          else ctx.moveTo(x, y);
-          pen = true;
+          ctx.restore();
         }
-        ctx.stroke();
       }
 
       ctx.save();
@@ -267,7 +326,7 @@
       ctx.fillStyle = fadeIn;
       ctx.fillRect(0, 0, edge, h);
       if (end < w) {
-        const tail = 28 * ratio;
+        const tail = Math.min(56 * ratio, end * 0.12);
         const fadeOut = ctx.createLinearGradient(end - tail, 0, end, 0);
         fadeOut.addColorStop(0, "rgba(0,0,0,0)");
         fadeOut.addColorStop(1, "rgba(0,0,0,1)");
@@ -277,38 +336,6 @@
         ctx.fillRect(end, 0, w - end, h);
       }
       ctx.restore();
-
-      const lineFade = (alpha) => {
-        const gradient = ctx.createLinearGradient(0, 0, edge, 0);
-        gradient.addColorStop(0, "rgba(255,255,255,0)");
-        gradient.addColorStop(1, `rgba(255,255,255,${alpha})`);
-        return gradient;
-      };
-
-      ctx.strokeStyle = lineFade(0.06);
-      ctx.lineWidth = 1 * ratio;
-      ctx.beginPath();
-      ctx.moveTo(0, mid);
-      ctx.lineTo(w, mid);
-      ctx.stroke();
-
-      ctx.save();
-      ctx.setLineDash([4 * ratio, 6 * ratio]);
-      ctx.strokeStyle = lineFade(0.32);
-      ctx.beginPath();
-      ctx.moveTo(0, mid - ceilingY);
-      ctx.lineTo(w, mid - ceilingY);
-      ctx.moveTo(0, mid + ceilingY);
-      ctx.lineTo(w, mid + ceilingY);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    function roundBar(x, y, width, h) {
-      if (h <= 0) return;
-      ctx.beginPath();
-      ctx.roundRect(x, y, width, h, Math.min(width / 2, h / 2));
-      ctx.fill();
     }
 
     function setStatus(node, icon, text, catching) {
@@ -381,7 +408,7 @@
     function prefill() {
       bars = [];
       const start = 7.4 - capacity * STEP;
-      Object.assign(sim, { t: start, loudPow: 1e-9, lastCatch: start - 10, silentFor: 0 });
+      Object.assign(sim, { t: start, count: 0, loudPow: 1e-9, lastCatch: start - 10, silentFor: 0 });
       for (let i = 0; i < capacity; i++) step(true);
     }
 
