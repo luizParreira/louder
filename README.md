@@ -47,6 +47,7 @@ Louder makes things louder. Please treat it with respect.
 - **Ramping.** Boost always starts from 0 dB and rises at most 3 dB per second, so +12 dB takes at least 4 seconds to reach. It drops instantly when audio gets louder, and it never grows during silence, so sound that starts after a pause isn't hit by extra boost.
 - **Feedback trip.** If the incoming audio level stays above -4 dBFS for 0.3 seconds, Louder treats it as feedback and turns itself off.
 - **Fail open.** If the output device disconnects or changes, its sample rate or channel layout changes, or audio stops flowing, Louder lets go and normal audio returns immediately. It then reconnects and eases back in from 0 dB. After more than 5 restarts in 30 seconds it stays off. The original audio is muted only while Louder is actively reading it, so if Louder crashes or is force-quit, normal audio returns.
+- **Never mutes what it can't hear.** Louder starts with your audio unmuted and takes over only once it actually receives sound. After a second of silence it hands playback back to macOS. If it receives nothing (no permission, or audio it can't capture), your audio keeps playing at its normal volume.
 - **One at a time.** Only one copy of Louder (the app or `louder-cli`) can boost at once, so two copies can never boost each other.
 
 **What does not protect you**
@@ -74,7 +75,7 @@ The script downloads `Louder.zip` from the latest release, checks its SHA-256 ch
 To install a specific release, set `LOUDER_VERSION` to its tag:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/luizParreira/louder/main/scripts/install.sh | LOUDER_VERSION=v1.0.1 bash
+curl -fsSL https://raw.githubusercontent.com/luizParreira/louder/main/scripts/install.sh | LOUDER_VERSION=v1.0.2 bash
 ```
 
 ### 2. Download from Releases
@@ -115,7 +116,9 @@ Louder uses Core Audio process taps, which need the **System Audio Recording** p
 
 If you deny it, Louder stays off and shows **Needs permission**, with buttons to open System Settings and to try again. Your normal audio keeps playing.
 
-If Louder is on but you hear nothing at all, the permission is probably missing or was removed: without it the tap receives only silence. Turn Louder off or quit it and sound returns, then check the setting.
+If Louder is on but nothing gets louder and the panel keeps saying **Ready. Waiting for something to play**, the permission is probably missing or was removed: without it the tap receives only silence, so Louder never takes over and your audio plays at its normal volume. Check the setting.
+
+AirPods Max connected by USB-C show the same thing: Louder doesn't boost them yet, and your audio plays at its normal volume. Use them over Bluetooth to boost.
 
 ## Usage
 
@@ -152,7 +155,7 @@ Run it in Terminal.app. Ctrl-C stops it and restores normal audio; a second Ctrl
 
 ## How it works
 
-Louder uses a Core Audio process tap to capture the audio going to your chosen output device, mutes the original only while the tap exists, applies the boost, and plays it to the same device through a private aggregate device. There is no kernel extension, no virtual audio driver, and nothing leaves your Mac. More detail in [docs/how-it-works.md](docs/how-it-works.md).
+Louder uses a Core Audio process tap to capture the apps that play to your chosen output device, mutes their original audio only while the tap is delivering sound, applies the boost, and plays the result on that device through a private aggregate device. Apps that play to another device are left alone, and an app that switches to another device is let go within about a tenth of a second. There is no kernel extension, no virtual audio driver, and nothing leaves your Mac. More detail in [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Uninstall
 

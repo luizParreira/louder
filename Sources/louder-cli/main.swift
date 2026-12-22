@@ -9,13 +9,14 @@ func fail(_ message: String, code: Int32 = 1) -> Never {
 
 let usage = """
 usage: louder-cli [--boost dB] [--device NAME] [--list]
-       louder-cli --selftest [--seconds N] [--hold] [--public-tap]
+       louder-cli --selftest [--seconds N] [--require-signal] [--hold] [--public-tap]
 
   --boost dB    extra loudness in dB (default 3); capped at +6 on headphones, +12 on speakers
   --device NAME output device (substring match); default follows the system output
   --list        list output devices and their safety profile
   --selftest    start the engine with the original audio unmuted and Louder's output silent,
                 wait for audio to flow (up to 10 s), run --seconds more, stop, report. Inaudible.
+  --require-signal  with --selftest: fail unless real sound was captured (play something first)
 
 While boosting: type + or - then Return (1 dB steps), q then Return or Ctrl-C to quit.
 """
@@ -26,6 +27,7 @@ var selftest = false
 var seconds = 3.0
 var hold = false
 var publicTap = false
+var requireSignal = false
 var args = CommandLine.arguments.dropFirst()
 while let arg = args.popFirst() {
     switch arg {
@@ -44,6 +46,7 @@ while let arg = args.popFirst() {
         seconds = v
     case "--hold": hold = true
     case "--public-tap": publicTap = true
+    case "--require-signal": requireSignal = true
     case "-h", "--help": print(usage); exit(0)
     default: print(usage); exit(1)
     }
@@ -74,15 +77,22 @@ engine.onEvent = { print("louder: \($0)") }
 var keepAlive: [any DispatchSourceProtocol] = []
 let signalQueue = DispatchQueue(label: "louder.signals")
 nonisolated(unsafe) var signalsReceived = 0
-for sig in [SIGINT, SIGTERM, SIGHUP] {
-    signal(sig, SIG_IGN)
-    let source = DispatchSource.makeSignalSource(signal: sig, queue: signalQueue)
-    source.setEventHandler {
+
+/// Built outside top-level code: a closure formed there is main-actor isolated and traps when
+/// Dispatch runs it on the signal queue.
+func makeSignalHandler() -> @Sendable () -> Void {
+    {
         signalsReceived += 1
         if signalsReceived > 1 { _exit(130) }
         alarm(2)
         DispatchQueue.main.async { MainActor.assumeIsolated { () -> Void in finish("\nStopped. Normal audio restored.") } }
     }
+}
+
+for sig in [SIGINT, SIGTERM, SIGHUP] {
+    signal(sig, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: sig, queue: signalQueue)
+    source.setEventHandler(handler: makeSignalHandler())
     source.resume()
     keepAlive.append(source)
 }
@@ -112,11 +122,13 @@ if selftest {
             if let audioStartedAt, Date().timeIntervalSince(audioStartedAt) < seconds { return }
             if audioStartedAt == nil, Date().timeIntervalSince(startedAt) < seconds + 10 { return }
             let device = engine.device.map { "\($0.name) [\($0.kind.rawValue)]" } ?? "none"
-            let ok = engine.state == .running && engine.meters.dataCycles > 10
+            let m = engine.meters
+            let ok = engine.state == .running && m.dataCycles > 10 && (!requireSignal || m.signalCycles > 10)
             print("""
             device: \(device)
             state: \(describe(engine.state))
-            audio cycles: \(engine.meters.dataCycles) of \(engine.meters.ioCycles)
+            audio cycles: \(m.dataCycles) of \(m.ioCycles)
+            cycles with sound: \(m.signalCycles)
             input level: \(String(format: "%.1f", engine.meters.inputLevelDB)) dBFS
             """)
             finish(ok ? "selftest PASSED" : "selftest FAILED", code: ok ? 0 : 2)
@@ -159,6 +171,10 @@ if selftest {
                 finish("Louder stopped: \(describe(engine.state))", code: 3)
             }
             let m = engine.meters
+            guard m.outputActive else {
+                print("waiting for sound; your audio plays normally")
+                return
+            }
             print(String(format: "boost +%.1f dB (target +%.0f) | input %.0f dBFS | limiter -%.1f dB",
                          m.appliedBoostDB, engine.effectiveBoostDB, m.inputLevelDB, m.limiterReductionDB))
         }

@@ -4,6 +4,23 @@ All notable changes to Louder are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.2] - 2026-12-22
+
+### Fixed
+
+- Turning Louder on could silence all audio instead of boosting it. With AirPods Max connected by USB-C, the tap on the output device captured nothing but still muted every app. Louder now captures the apps that play to its device before macOS routes their sound, and mutes the original audio only while it is actually receiving sound, so a capture failure leaves normal audio playing.
+- On a device with more than two output channels, Louder played on channels 1 and 2 even when the device's stereo speakers are set to other channels in Audio MIDI Setup. It now uses the device's stereo pair. A mono output now gets both channels mixed instead of only the left one.
+- `louder-cli` crashed on Ctrl-C instead of stopping cleanly.
+
+### Changed
+
+- Louder boosts only apps that play to its output device. An app that plays to another device, or to several devices at once, is left alone.
+- `louder-cli --selftest --require-signal` fails unless real sound was captured.
+
+### Known issues
+
+- With AirPods Max connected by USB-C, Louder doesn't boost yet. macOS sends their audio through a hidden USB device that Louder doesn't take over, so your audio plays at its normal volume. Over Bluetooth they work.
+
 ## [1.0.1] - 2026-11-06
 
 No changes to how the app behaves.
@@ -30,5 +47,6 @@ Initial release.
 - Turns off before sleep and back on after wake, and remembers boost, output and on/off state.
 - One-line installer and uninstaller scripts; ad-hoc signed universal builds as DMG and zip.
 
+[1.0.2]: https://github.com/luizParreira/louder/releases/tag/v1.0.2
 [1.0.1]: https://github.com/luizParreira/louder/releases/tag/v1.0.1
 [1.0.0]: https://github.com/luizParreira/louder/releases/tag/v1.0.0

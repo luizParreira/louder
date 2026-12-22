@@ -24,7 +24,7 @@ swift run louder-cli --selftest   # starts and stops the engine with its output 
 swift run louder-cli --boost 3    # boosts for real until you type q and press Return
 ```
 
-The CLI needs the System Audio Recording permission for your terminal app, not for Louder. `--selftest` never asks for it and only checks that audio callbacks run, so it reports PASSED even when the terminal lacks the permission and the tap hears only silence.
+The CLI needs the System Audio Recording permission for your terminal app, not for Louder. `--selftest` never asks for it and on its own only checks that audio callbacks run, so it reports PASSED even when the terminal lacks the permission and the tap hears only silence. Add `--require-signal`, with something playing, to make it fail unless real sound was captured.
 
 Do not enable boosting while you are wearing headphones that are turned up. Start with a low system volume when trying changes by hand.
 
@@ -49,13 +49,15 @@ This code protects people's hearing:
 - `SafetyProfile` and `BoostProcessor` in `BoostProcessor.swift`: caps, loudness ceilings, the -1 dBFS peak ceiling, ramp rates, the limiter and the feedback detector.
 - `OutputDevice.classify` in `HAL.swift`: it decides whether a device gets the headphone or the speaker profile.
 - `BoostEngine.swift`: self-exclusion from the tap, teardown order, the stall watchdog, the restart limit and the feedback safety stop.
+- `TapProcesses.swift` and `Takeover.swift`: they decide which apps Louder mutes and when. Only apps that play solely to Louder's device may be muted, and an app that starts playing elsewhere must be let go at the next tick.
+- `MuteGate.swift` and the output flag in `RenderContext`: the original audio is muted only while the tap delivers sound, so a tap that captures nothing can never silence the Mac. Test capture changes on real hardware with `louder-cli --selftest --require-signal` while something plays.
 
 Rules for changing it:
 
 - Every change needs tests that show the safety property still holds.
 - Never raise a cap (+6 dB headphones, +12 dB speakers), a loudness ceiling (-14 / -10 dBFS RMS) or the -1 dBFS peak ceiling, never speed up the 3 dB/s ramp-up, and never move a kind of device from the headphone profile to the speaker profile, without opening an issue and discussing it first. Pull requests that do this won't be merged without that discussion.
 - Failing open matters: when anything goes wrong, normal audio must come back. Do not add paths that leave the original audio muted.
-- Louder must keep excluding its own process from the tap and refuse to start if it cannot.
+- Louder must never add its own process to the tap, and must refuse to start if it cannot identify it.
 
 ## Pull requests
 

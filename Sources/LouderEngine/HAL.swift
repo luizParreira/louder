@@ -68,6 +68,33 @@ enum HAL {
         return list.reduce(0) { $0 + Int($1.mNumberChannels) }
     }
 
+    static func processOutputs() -> [ProcessOutput] {
+        processOutputs(objectList(system, kAudioHardwarePropertyProcessObjectList))
+    }
+
+    static func processOutputs(_ processes: [AudioObjectID]) -> [ProcessOutput] {
+        processes.map {
+            ProcessOutput(process: $0, devices: objectList($0, kAudioProcessPropertyDevices, scope: kAudioObjectPropertyScopeOutput))
+        }
+    }
+
+    /// Zero-based output channels for left and right, from the device's preferred stereo pair.
+    static func stereoOutputs(_ device: AudioObjectID, outputChannels: Int) -> (left: Int, right: Int) {
+        var addr = address(kAudioDevicePropertyPreferredChannelsForStereo, kAudioObjectPropertyScopeOutput)
+        var pair: [UInt32] = [0, 0]
+        var size = UInt32(MemoryLayout<UInt32>.size * 2)
+        let status = AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &pair)
+        return stereoOutputs(preferred: status == noErr ? (pair[0], pair[1]) : nil, outputChannels: outputChannels)
+    }
+
+    static func stereoOutputs(preferred: (UInt32, UInt32)?, outputChannels: Int) -> (left: Int, right: Int) {
+        let valid = 1...max(outputChannels, 1)
+        guard let (left, right) = preferred, valid.contains(Int(left)), valid.contains(Int(right)) else {
+            return (0, min(1, max(outputChannels - 1, 0)))
+        }
+        return (Int(left) - 1, Int(right) - 1)
+    }
+
     static func defaultOutputDevice() -> AudioObjectID? {
         guard let id: AudioObjectID = value(system, kAudioHardwarePropertyDefaultOutputDevice), id != kAudioObjectUnknown else {
             return nil

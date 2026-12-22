@@ -13,6 +13,10 @@ final class SharedState: Sendable {
     let ioCycles = Atomic<UInt64>(0)
     /// Callbacks that actually received tap audio. The stall watchdog uses this, not `ioCycles`.
     let dataCycles = Atomic<UInt64>(0)
+    /// Callbacks whose captured audio contained any non-zero sample.
+    let signalCycles = Atomic<UInt64>(0)
+    /// Set by the main thread only while the original audio is muted.
+    let outputEnabled = Atomic<Bool>(false)
     let feedbackTripped = Atomic<Bool>(false)
 
     var targetBoostDB: Float {
@@ -24,8 +28,9 @@ final class SharedState: Sendable {
     var inputLevelDB: Float { Float(bitPattern: inputBits.load(ordering: .relaxed)) }
     var limiterReductionDB: Float { Float(bitPattern: limiterBits.load(ordering: .relaxed)) }
 
-    func publish(_ processor: BoostProcessor, hadData: Bool) {
+    func publish(_ processor: BoostProcessor, hadData: Bool, hadSignal: Bool) {
         if hadData { dataCycles.wrappingAdd(1, ordering: .relaxed) }
+        if hadSignal { signalCycles.wrappingAdd(1, ordering: .relaxed) }
         appliedBits.store(processor.appliedBoostDB.bitPattern, ordering: .relaxed)
         inputBits.store(processor.inputLevelDB.bitPattern, ordering: .relaxed)
         limiterBits.store(processor.limiterReductionDB.bitPattern, ordering: .relaxed)
@@ -37,6 +42,7 @@ final class SharedState: Sendable {
         appliedBits.store(0, ordering: .relaxed)
         inputBits.store((-120 as Float).bitPattern, ordering: .relaxed)
         limiterBits.store(0, ordering: .relaxed)
+        outputEnabled.store(false, ordering: .relaxed)
         feedbackTripped.store(false, ordering: .relaxed)
     }
 }
@@ -48,15 +54,26 @@ final class RenderContext: @unchecked Sendable {
     let channels: Int
     let skipInputChannels: Int
     let silentOutput: Bool
+    /// Zero-based output channels that carry left and right.
+    let stereoOutputs: (left: Int, right: Int)
     let capacity = 16384
     let scratch: UnsafeMutablePointer<Float>
+    let fadeStep: Float
+    private var fadeGain: Float = 0
 
-    init(processor: BoostProcessor, shared: SharedState, channels: Int, skipInputChannels: Int, silentOutput: Bool) {
+    static let fadeInSeconds: Float = 0.15
+    /// About -140 dBFS: a tap that can't capture delivers exact zeros.
+    static let signalThreshold: Float = 1e-7
+
+    init(processor: BoostProcessor, shared: SharedState, channels: Int, skipInputChannels: Int, silentOutput: Bool,
+         sampleRate: Float, stereoOutputs: (left: Int, right: Int) = (0, 1)) {
         self.processor = processor
         self.shared = shared
         self.channels = channels
         self.skipInputChannels = skipInputChannels
         self.silentOutput = silentOutput
+        self.stereoOutputs = stereoOutputs
+        fadeStep = 1 / (Self.fadeInSeconds * max(sampleRate, 1))
         scratch = .allocate(capacity: capacity * channels)
         scratch.initialize(repeating: 0, count: capacity * channels)
     }
@@ -86,6 +103,7 @@ final class RenderContext: @unchecked Sendable {
         }
         if tapChannelsFound < channels { frames = 0 }
 
+        var peak: Float = 0
         channel = 0
         for buffer in input {
             let n = Int(buffer.mNumberChannels)
@@ -93,7 +111,12 @@ final class RenderContext: @unchecked Sendable {
                 for k in 0..<n {
                     let tapChannel = channel + k - skipInputChannels
                     guard tapChannel >= 0, tapChannel < channels else { continue }
-                    for f in 0..<frames { scratch[f * channels + tapChannel] = data[f * n + k] }
+                    for f in 0..<frames {
+                        let sample = data[f * n + k]
+                        scratch[f * channels + tapChannel] = sample
+                        let magnitude = abs(sample)
+                        if magnitude > peak { peak = magnitude }
+                    }
                 }
             }
             channel += n
@@ -102,30 +125,53 @@ final class RenderContext: @unchecked Sendable {
         processor.process(scratch, frames: frames, channels: channels, targetBoostDB: shared.targetBoostDB)
 
         let output = UnsafeMutableAudioBufferListPointer(outputList)
-        let audible = !silentOutput && !processor.feedbackTripped
+        let audible = shared.outputEnabled.load(ordering: .relaxed) && !silentOutput && !processor.feedbackTripped
+        if !audible { fadeGain = 0 }
+        let startGain = fadeGain
+        var outputChannels = 0
+        for buffer in output { outputChannels += Int(buffer.mNumberChannels) }
+        let right = channels > 1 ? 1 : 0
+        let downmixTo = outputChannels == 1 ? 0 : stereoOutputs.left == stereoOutputs.right ? stereoOutputs.left : -1
         var outChannel = 0
         for buffer in output {
             let n = Int(buffer.mNumberChannels)
+            defer { outChannel += n }
             guard n > 0, let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
             let outFrames = Int(buffer.mDataByteSize) / (4 * n)
             for k in 0..<n {
                 let global = outChannel + k
-                let source = channels == 1 && global < 2 ? 0 : global
-                let copied = audible && source < channels ? min(frames, outFrames) : 0
-                for f in 0..<copied { data[f * n + k] = scratch[f * channels + source] }
+                var leftWeight: Float = 0
+                var rightWeight: Float = 0
+                if downmixTo >= 0 {
+                    if global == downmixTo {
+                        if right == 0 { leftWeight = 1 } else { leftWeight = 0.5; rightWeight = 0.5 }
+                    }
+                } else if global == stereoOutputs.left {
+                    leftWeight = 1
+                } else if global == stereoOutputs.right {
+                    if right == 0 { leftWeight = 1 } else { rightWeight = 1 }
+                }
+                let copied = audible && (leftWeight != 0 || rightWeight != 0) ? min(frames, outFrames) : 0
+                for f in 0..<copied {
+                    let gain = min(1, startGain + Float(f + 1) * fadeStep)
+                    let frame = scratch + f * channels
+                    data[f * n + k] = (frame[0] * leftWeight + frame[right] * rightWeight) * gain
+                }
                 for f in copied..<outFrames { data[f * n + k] = 0 }
             }
-            outChannel += n
         }
-        shared.publish(processor, hadData: frames > 0)
+        if audible { fadeGain = min(1, startGain + Float(frames) * fadeStep) }
+        shared.publish(processor, hadData: frames > 0, hadSignal: peak > Self.signalThreshold)
     }
 }
 
-/// Boosts everything playing on an output device, with hearing protection.
+/// Boosts the apps that play to one output device and sends the result back to it, with hearing
+/// protection.
 ///
-/// Safety model: the original audio is muted only while Louder's tap exists. Any failure,
-/// device change, stall or detected feedback tears the tap down first, so the system falls
-/// back to normal, unboosted audio. If the process dies, macOS removes the private tap.
+/// Safety model: the tap includes only apps playing to Louder's device, it starts unmuted, and
+/// the original audio is muted only while the tap delivers real sound (see `Takeover`). Any failure, device change, stall or detected feedback tears the tap down first,
+/// so the system falls back to normal, unboosted audio. If the process dies, macOS removes the
+/// private tap.
 @MainActor
 @Observable
 public final class BoostEngine {
@@ -162,6 +208,10 @@ public final class BoostEngine {
         public var ioCycles: UInt64 = 0
         /// Audio callbacks that delivered captured audio.
         public var dataCycles: UInt64 = 0
+        /// Audio callbacks whose captured audio contained sound.
+        public var signalCycles: UInt64 = 0
+        /// True while the original audio is muted and Louder plays the boosted copy.
+        public var outputActive = false
     }
 
     public private(set) var state: State = .off
@@ -183,6 +233,10 @@ public final class BoostEngine {
     @ObservationIgnored public let options: Options
     @ObservationIgnored private let shared = SharedState()
     @ObservationIgnored private var tapID = AudioObjectID(kAudioObjectUnknown)
+    @ObservationIgnored private var tapDescription: CATapDescription?
+    @ObservationIgnored private var takeover: Takeover?
+    @ObservationIgnored private var lastFullProcessCheck: TimeInterval = 0
+    @ObservationIgnored private var lastSignalCycles: UInt64 = 0
     @ObservationIgnored private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     @ObservationIgnored private var procID: AudioDeviceIOProcID?
     @ObservationIgnored private var renderContext: RenderContext?
@@ -195,8 +249,9 @@ public final class BoostEngine {
     /// can't build a second session on top of the current one.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var lockDescriptor: Int32 = -1
-    @ObservationIgnored private var stalledSince: Date?
-    @ObservationIgnored private var sessionHasAudio = false
+    @ObservationIgnored private var stalledSince: TimeInterval?
+    /// Audio has flowed since the captured apps last started playing.
+    @ObservationIgnored private var audioStarted = false
     @ObservationIgnored private var recentRestarts: [Date] = []
     @ObservationIgnored private var wantsRunning = false
 
@@ -309,11 +364,19 @@ public final class BoostEngine {
             throw LouderError("Couldn't identify Louder's own audio process, so it can't safely exclude itself. Not starting (feedback risk).")
         }
 
-        let tap = CATapDescription(excludingProcesses: [ownProcess], deviceUID: device.uid, stream: 0)
+        // A tap of the apps themselves captures their audio before macOS routes it. A tap on the
+        // output device captures nothing when that device forwards to a hidden one (AirPods Max
+        // on USB-C).
+        let takeover = Takeover(device: device.id, own: ownProcess, gating: options.muteOriginal && !options.silentOutput,
+                                outputs: HAL.processOutputs())
+        let tap = CATapDescription(stereoMixdownOfProcesses: takeover.processes)
         tap.name = "Louder"
         tap.isPrivate = !options.publicTap
-        tap.muteBehavior = options.muteOriginal ? .mutedWhenTapped : .unmuted
+        tap.muteBehavior = .unmuted
         try HAL.check(AudioHardwareCreateProcessTap(tap, &tapID), "to create the audio tap")
+        tapDescription = tap
+        self.takeover = takeover
+        lastFullProcessCheck = ProcessInfo.processInfo.systemUptime
 
         guard let format: AudioStreamBasicDescription = HAL.value(tapID, kAudioTapPropertyFormat),
               format.mFormatID == kAudioFormatLinearPCM,
@@ -329,6 +392,8 @@ public final class BoostEngine {
             kAudioAggregateDeviceMainSubDeviceKey: device.uid,
             kAudioAggregateDeviceIsPrivateKey: !options.publicTap,
             kAudioAggregateDeviceIsStackedKey: false,
+            // Audio runs only while a captured app plays. Running all the time would keep the
+            // Mac from idle sleep.
             kAudioAggregateDeviceTapAutoStartKey: true,
             kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: device.uid]],
             kAudioAggregateDeviceTapListKey: [[
@@ -345,14 +410,18 @@ public final class BoostEngine {
             throw LouderError("Unexpected audio channel layout (\(aggregateInputChannels) inputs, expected \(deviceInputChannels)+\(tapChannels)). Not starting.")
         }
 
+        let sampleRate = Float(HAL.value(aggregateID, kAudioDevicePropertyNominalSampleRate, as: Float64.self) ?? format.mSampleRate)
+        let outputChannels = HAL.channelCount(device.id, scope: kAudioObjectPropertyScopeOutput)
         shared.reset()
         shared.targetBoostDB = boostDB
         let context = RenderContext(
-            processor: BoostProcessor(sampleRate: Float(format.mSampleRate), profile: device.profile),
+            processor: BoostProcessor(sampleRate: sampleRate, profile: device.profile),
             shared: shared,
             channels: tapChannels,
             skipInputChannels: deviceInputChannels,
-            silentOutput: options.silentOutput
+            silentOutput: options.silentOutput,
+            sampleRate: sampleRate,
+            stereoOutputs: HAL.stereoOutputs(device.id, outputChannels: outputChannels)
         )
         renderContext = context
         context.prime()
@@ -374,6 +443,7 @@ public final class BoostEngine {
         watchdog?.cancel()
         watchdog = nil
         removeListeners()
+        shared.outputEnabled.store(false, ordering: .relaxed)
         if let procID {
             AudioDeviceStop(aggregateID, procID)
             AudioDeviceDestroyIOProcID(aggregateID, procID)
@@ -383,6 +453,8 @@ public final class BoostEngine {
         aggregateID = AudioObjectID(kAudioObjectUnknown)
         if tapID != kAudioObjectUnknown { AudioHardwareDestroyProcessTap(tapID) }
         tapID = AudioObjectID(kAudioObjectUnknown)
+        tapDescription = nil
+        takeover = nil
         renderContext = nil
         releaseLock()
         if meters != Meters() { meters = Meters() }
@@ -451,6 +523,7 @@ public final class BoostEngine {
             (device.id, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, "Output sample rate changed"),
             (device.id, kAudioDevicePropertyDataSource, kAudioObjectPropertyScopeOutput, "Output source changed"),
             (device.id, kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeOutput, "Output channels changed"),
+            (device.id, kAudioDevicePropertyPreferredChannelsForStereo, kAudioObjectPropertyScopeOutput, "Output speaker setup changed"),
         ]
         if preferredDeviceUID == nil {
             watched.append((HAL.system, kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, "Default output changed"))
@@ -484,9 +557,10 @@ public final class BoostEngine {
 
     private func startWatchdog() {
         lastDataCycles = shared.dataCycles.load(ordering: .relaxed)
+        lastSignalCycles = shared.signalCycles.load(ordering: .relaxed)
         lastPermissionCheck = Date()
         stalledSince = nil
-        sessionHasAudio = false
+        audioStarted = false
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + 0.1, repeating: 0.1)
         timer.setEventHandler { [weak self] in
@@ -509,18 +583,33 @@ public final class BoostEngine {
                 return
             }
         }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard var takeover else { return }
+        let fullCheck = now - lastFullProcessCheck >= Self.fullProcessCheckInterval
+        if fullCheck { lastFullProcessCheck = now }
+        let outputs = fullCheck ? HAL.processOutputs() : HAL.processOutputs(takeover.processes)
+        let signalCycles = shared.signalCycles.load(ordering: .relaxed)
+        let hadSignal = signalCycles != lastSignalCycles
+        lastSignalCycles = signalCycles
+        let effects = takeover.tick(outputs: outputs, signal: hadSignal, now: now)
+        self.takeover = takeover
+        guard perform(effects) else { return }
+
+        // Audio runs only while a captured app plays, so a stall only counts then.
         let dataCycles = shared.dataCycles.load(ordering: .relaxed)
-        if dataCycles == lastDataCycles {
-            let since = stalledSince ?? Date()
+        if dataCycles != lastDataCycles {
+            stalledSince = nil
+            audioStarted = true
+        } else if takeover.isPlaying {
+            let since = stalledSince ?? now
             stalledSince = since
-            let limit: TimeInterval = sessionHasAudio ? 1.5 : 5
-            if Date().timeIntervalSince(since) > limit {
-                restart(reason: sessionHasAudio ? "Audio stopped flowing" : "Audio didn't start")
+            if now - since > (audioStarted ? 1.5 : 5) {
+                restart(reason: audioStarted ? "Audio stopped flowing" : "Audio didn't start")
                 return
             }
         } else {
             stalledSince = nil
-            sessionHasAudio = true
+            audioStarted = false
         }
         lastDataCycles = dataCycles
         let cycles = shared.ioCycles.load(ordering: .relaxed)
@@ -529,8 +618,56 @@ public final class BoostEngine {
             inputLevelDB: shared.inputLevelDB,
             limiterReductionDB: shared.limiterReductionDB,
             ioCycles: cycles,
-            dataCycles: dataCycles
+            dataCycles: dataCycles,
+            signalCycles: signalCycles,
+            outputActive: takeover.isOutputEnabled
         )
         if updated != meters { meters = updated }
+    }
+
+    /// New apps are picked up on a full check; the captured ones are re-checked on every tick.
+    static let fullProcessCheckInterval: TimeInterval = 0.5
+
+    /// Returns false after a safety stop.
+    private func perform(_ effects: [Takeover.Effect]) -> Bool {
+        for effect in effects {
+            switch effect {
+            case .setProcesses(let processes):
+                tapDescription?.processes = processes
+                guard applyTapDescription() else {
+                    safetyStop("Louder couldn't follow which apps are playing, so it turned off. Normal audio is playing.")
+                    return false
+                }
+            case .muteOriginal:
+                guard setOriginalMuted(true) else {
+                    safetyStop("Louder couldn't take over the audio, so it turned off. Normal audio is playing.")
+                    return false
+                }
+            case .enableOutput:
+                shared.outputEnabled.store(true, ordering: .relaxed)
+            case .disableOutput:
+                shared.outputEnabled.store(false, ordering: .relaxed)
+            case .unmuteOriginal:
+                guard setOriginalMuted(false) else {
+                    safetyStop("Louder couldn't hand the audio back, so it turned off. Normal audio is playing.")
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
+    private func setOriginalMuted(_ muted: Bool) -> Bool {
+        guard let tapDescription else { return false }
+        tapDescription.muteBehavior = muted ? .mutedWhenTapped : .unmuted
+        return applyTapDescription()
+    }
+
+    private func applyTapDescription() -> Bool {
+        guard let tapDescription, tapID != kAudioObjectUnknown else { return false }
+        var addr = HAL.address(kAudioTapPropertyDescription)
+        var reference: Unmanaged<CATapDescription>? = Unmanaged.passUnretained(tapDescription)
+        let size = UInt32(MemoryLayout<Unmanaged<CATapDescription>?>.size)
+        return AudioObjectSetPropertyData(tapID, &addr, 0, nil, size, &reference) == noErr
     }
 }
